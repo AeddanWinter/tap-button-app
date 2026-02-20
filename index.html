@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tap Button – Explicit Feedback</title>
+  <style>
+    /* ── Reset & Base ─────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Segoe UI', Arial, sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    /* ── Full-screen feedback overlay ────────────────── */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: clamp(60px, 15vw, 140px);
+      font-weight: 900;
+      letter-spacing: 2px;
+      color: #ffffff;
+      z-index: 200;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+
+    #overlay.visible { opacity: 1; }
+
+    #overlay-sub {
+      font-size: clamp(24px, 5vw, 50px);
+      font-weight: 600;
+      margin-top: 10px;
+      letter-spacing: 1px;
+    }
+
+    /* ── Center tap button ────────────────────────────── */
+    #tapBtn {
+      width:  min(92vmin, 92vw, 92vh);
+      height: min(92vmin, 92vw, 92vh);
+      border-radius: 50%;
+      background: radial-gradient(circle at 38% 38%, #4ade80, #16a34a);
+      color: #ffffff;
+      font-size: clamp(32px, 7vmin, 80px);
+      font-weight: 800;
+      border: none;
+      cursor: pointer;
+      box-shadow:
+        0 0 0 16px rgba(34,197,94,0.18),
+        0 0 80px rgba(34,197,94,0.35),
+        0 8px 40px rgba(0,0,0,0.5);
+      transition: transform 0.08s, box-shadow 0.08s;
+      z-index: 1;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+
+    #tapBtn:active {
+      transform: scale(0.93);
+      box-shadow:
+        0 0 0 6px rgba(34,197,94,0.12),
+        0 0 30px rgba(34,197,94,0.25),
+        0 3px 12px rgba(0,0,0,0.5);
+    }
+
+    /* ── Side control panel ───────────────────────────── */
+    #controls {
+      position: fixed;
+      left: 14px;
+      top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 1;
+    }
+
+    .ctrl-btn {
+      padding: 10px 16px;
+      font-size: clamp(12px, 1.5vw, 16px);
+      font-weight: 700;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+      transition: transform 0.08s, box-shadow 0.08s;
+      white-space: nowrap;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+
+    .ctrl-btn:active {
+      transform: scale(0.95);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    }
+
+    #startBtn {
+      background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+      color: #fff;
+    }
+
+    #stopBtn {
+      background: linear-gradient(135deg, #ef4444, #b91c1c);
+      color: #fff;
+    }
+
+    /* ── Counting indicator (top of screen) ──────────── */
+    #countingBadge {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(59,130,246,0.85);
+      color: #fff;
+      font-size: clamp(14px, 2vw, 20px);
+      font-weight: 700;
+      padding: 10px 24px;
+      border-radius: 999px;
+      z-index: 1;
+      opacity: 0;
+      transition: opacity 0.3s;
+      pointer-events: none;
+    }
+
+    #countingBadge.visible { opacity: 1; }
+  </style>
+</head>
+<body>
+
+  <!-- Full-screen feedback overlay -->
+  <div id="overlay">
+    <span id="overlay-main"></span>
+    <span id="overlay-sub"></span>
+  </div>
+
+  <!-- Counting status badge -->
+  <div id="countingBadge">● Counting taps…</div>
+
+  <!-- Main tap button -->
+  <button id="tapBtn" onclick="handleTap()">Tap Here!</button>
+
+  <!-- Side controls -->
+  <div id="controls">
+    <button class="ctrl-btn" id="startBtn" onclick="startCount()">▶ Start Count</button>
+    <button class="ctrl-btn" id="stopBtn"  onclick="stopCount()">■ Stop Count</button>
+  </div>
+
+  <script>
+    /* ── State ────────────────────────────────────────── */
+    let tapCount  = 0;
+    let counting  = false;
+    let overlayTimer = null;
+
+    /* ── Overlay helper ───────────────────────────────── */
+    const overlay     = document.getElementById('overlay');
+    const overlayMain = document.getElementById('overlay-main');
+    const overlaySub  = document.getElementById('overlay-sub');
+    const badge       = document.getElementById('countingBadge');
+
+    /**
+     * Show the full-screen overlay.
+     * @param {string} main       – large text
+     * @param {string} sub        – smaller subtext (optional)
+     * @param {string} bgColor    – CSS rgba background
+     * @param {number} duration   – ms before hiding
+     */
+    function showOverlay(main, sub, bgColor, duration) {
+      if (overlayTimer) clearTimeout(overlayTimer);
+
+      overlayMain.textContent = main;
+      overlaySub.textContent  = sub || '';
+      overlay.style.background = bgColor;
+      overlay.classList.add('visible');
+
+      overlayTimer = setTimeout(() => {
+        overlay.classList.remove('visible');
+      }, duration);
+    }
+
+    /* ── Button handlers ──────────────────────────────── */
+    function handleTap() {
+      if (counting) tapCount++;
+      showOverlay('Hit!', '', 'rgba(22, 163, 74, 0.88)', 1000);
+    }
+
+    function startCount() {
+      tapCount = 0;
+      counting = true;
+      badge.classList.add('visible');
+      showOverlay('Starting Count', '', 'rgba(29, 78, 216, 0.88)', 1000);
+    }
+
+    function stopCount() {
+      counting = false;
+      badge.classList.remove('visible');
+      const label = tapCount === 1 ? 'tap' : 'taps';
+      showOverlay(String(tapCount), `successful ${label}`, 'rgba(185, 28, 28, 0.88)', 5000);
+    }
+
+    /* ── Touch passthrough (prevent double-fire on mobile) */
+    document.getElementById('tapBtn').addEventListener('touchstart', function(e) {
+      e.preventDefault();
+      handleTap();
+    }, { passive: false });
+
+    document.getElementById('startBtn').addEventListener('touchstart', function(e) {
+      e.preventDefault();
+      startCount();
+    }, { passive: false });
+
+    document.getElementById('stopBtn').addEventListener('touchstart', function(e) {
+      e.preventDefault();
+      stopCount();
+    }, { passive: false });
+  </script>
+</body>
+</html>
